@@ -1,0 +1,366 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GATE CSE 2027 Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fb;color:#19243a;font:15px Arial,sans-serif}
+header{background:#14213d;color:white;padding:25px max(20px,calc((100% - 1050px)/2))}
+header h1{margin:0 0 6px}header p{margin:0;color:#cbd5e1}
+main{max-width:1050px;margin:25px auto;padding:0 15px 50px}
+.card{background:white;border:1px solid #e3e8f0;border-radius:14px;padding:18px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.metric{font-size:13px;color:#68758b}.metric strong{display:block;font-size:27px;color:#19243a;margin-top:7px}
+.bar{height:8px;background:#e9edf5;border-radius:10px;margin-top:10px;overflow:hidden}
+.bar span{display:block;height:100%;background:#315efb}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
+button{border:0;border-radius:8px;padding:10px 14px;background:#e9eef8;color:#243451;font-weight:bold;cursor:pointer}
+button.active,.primary{background:#315efb;color:white}
+input{padding:10px;border:1px solid #d8deea;border-radius:8px;font:inherit;max-width:100%}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+.row input{flex:1;min-width:130px}
+.subject{background:white;border:1px solid #e3e8f0;border-radius:10px;margin:10px 0;overflow:hidden}
+summary{padding:14px;cursor:pointer;font-weight:bold}
+.topic{display:flex;gap:10px;padding:11px 14px;border-top:1px solid #edf0f5}
+.topic input{margin-top:3px;accent-color:#315efb}
+.muted{color:#718096;font-size:13px}
+.hidden{display:none!important}
+.notice{padding:12px;border-radius:9px;background:#fff3d9;margin:12px 0}
+.success{background:#e5f7ee;color:#17643f}
+.danger{background:#ffebeb;color:#a32929}
+table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:10px;border-bottom:1px solid #e8edf4}
+th{color:#718096;font-size:12px}
+@media(max-width:650px){.grid{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<h1>GATE CSE 2027</h1>
+<p>My preparation and revision dashboard</p>
+</header>
+<main>
+<div class="card">
+<div class="row">
+<strong id="mode">Connecting...</strong>
+<span class="muted" id="status"></span>
+</div>
+<div id="message" class="notice hidden"></div>
+</div>
+
+<div id="login" class="card hidden">
+<h2>Owner login</h2>
+<p class="muted">Only the owner can edit this dashboard.</p>
+<div class="row">
+<input id="email" type="email" placeholder="Email">
+<input id="password" type="password" placeholder="Password">
+<button class="primary" id="signin">Sign in</button>
+<button id="signup">Create account</button>
+</div>
+<p class="muted" id="authmsg"></p>
+</div>
+
+<div id="dashboard" class="hidden">
+<div class="grid">
+<div class="card metric">Topic tests<strong id="topicCount">0/54</strong><div class="bar"><span id="topicBar"></span></div></div>
+<div class="card metric">Subject revisions<strong id="revisionCount">0/36</strong><div class="bar"><span id="revisionBar"></span></div></div>
+<div class="card metric">Mocks recorded<strong id="mockCount">0</strong></div>
+<div class="card metric">Average mock score<strong id="average">—</strong></div>
+</div>
+
+<div id="ownerTools" class="card hidden">
+<div class="row">
+<button class="primary" id="share">Copy friend read-only link</button>
+<button id="logout">Sign out</button>
+</div>
+<p class="muted">Your friend can view your progress but cannot edit it.</p>
+</div>
+
+<div class="tabs">
+<button class="active" data-tab="topics">Topic tests</button>
+<button data-tab="revisions">Subject revisions</button>
+<button data-tab="mocks">Mock tests</button>
+</div>
+
+<section id="topics" class="card">
+<h2>Topic test checklist</h2>
+<p class="muted">Tick a test when you complete it.</p>
+<div id="topicList"></div>
+</section>
+
+<section id="revisions" class="card hidden">
+<h2>Subject revision tracker</h2>
+<p class="muted">Complete three revision rounds for every subject.</p>
+<div id="revisionList"></div>
+</section>
+
+<section id="mocks" class="card hidden">
+<h2>Mock test tracker</h2>
+<div id="mockForm" class="row">
+<input id="mockName" placeholder="Mock name">
+<input id="mockDate" type="date">
+<input id="mockScore" type="number" min="0" max="100" placeholder="Score">
+<input id="mockAttempt" type="number" min="0" placeholder="Attempted">
+<button class="primary" id="addMock">Add mock</button>
+</div>
+<div style="overflow:auto;margin-top:15px">
+<table>
+<thead><tr><th>Mock</th><th>Date</th><th>Score</th><th>Attempted</th><th></th></tr></thead>
+<tbody id="mockRows"></tbody>
+</table>
+</div>
+</section>
+</div>
+</main>
+
+<script>
+// Replace these two values with your Supabase Project URL
+// and Publishable (anon/public) key.
+const SUPABASE_URL = "YOUR_SUPABASE_PROJECT_URL";
+const SUPABASE_KEY = "YOUR_SUPABASE_PUBLISHABLE_KEY";
+
+const subjects = [
+["Discrete Mathematics",["Propositional Logic / First Order Logic","Sets, Functions, Relations and Lattices","Group Theory","Combinatorics","Graph Theory"]],
+["Engineering Mathematics",["Linear Algebra TT1","Linear Algebra TT2","Combinatorics / Counting TT1","Combinatorics / Counting TT2","Bayes / Conditional Probability","Complete Probability","Complete Calculus"]],
+["Digital Logic",["Boolean Algebra / Minimization / Number Systems","Combinational Circuits","Sequential Circuits","Boolean Algebra / Minimization (additional)"]],
+["DBMS",["Normalization","ER Model / Integrity Constraints","Queries / SQL / TRC / Relational Algebra","Indexing / B-tree / B+ tree","Transaction Management"]],
+["C Programming",["Number Representation / Control / Operators","Compilation / Storage / Functions / Recursion / Pointers","Pointers / Strings / Structures / Dynamic Memory"]],
+["Data Structures",["Linked Lists","Asymptotic Notations / Loop Complexity","Stacks / Queues","Trees / BST / AVL / Heap","Hashing / Probability"]],
+["Algorithms",["Divide and Conquer","Recurrence Relations","Greedy Algorithms","Dynamic Programming"]],
+["TOC",["Finite Automata","Regular Expressions","CFG / PDA","Closure Properties / Language Classes","Decidability / Undecidability","Countability"]],
+["Compiler Design",["Lexical Analysis / Syntax Analysis / Parsers","Semantic Analysis / SDT / SDD","Intermediate Codes / DAG / SSA / Optimization"]],
+["COA",["Basics / Addressing / Control","Pipelining","Cache","I/O / Magnetic Disk"]],
+["Operating Systems",["Scheduling","Synchronization / Deadlocks","Memory Management","File System / Fork / System Calls"]],
+["Computer Networks",["IP Addressing / Data Link","Network Layer","Routing / Transport","Transport / Application"]]
+];
+
+const totalTopics=subjects.reduce((n,s)=>n+s[1].length,0);
+const blank=()=>({topics:{},revisions:{},mocks:[]});
+let db=null,user=null,record=null,readOnly=false;
+let state=blank(),saveTimer=null;
+
+const el=id=>document.getElementById(id);
+const show=(id,yes)=>el(id).classList.toggle("hidden",!yes);
+const key=(s,t)=>s+"-"+t;
+
+function msg(text,kind="notice"){
+ el("message").textContent=text;
+ el("message").className="notice "+kind;
+ show("message",true);
+}
+function escapeHTML(value){
+ return String(value??"").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ })[c]);
+}
+
+function render(){
+ const done=Object.values(state.topics).filter(Boolean).length;
+ const revisions=Object.values(state.revisions)
+   .reduce((n,a)=>n+a.filter(Boolean).length,0);
+ const mocks=state.mocks||[];
+ const avg=mocks.length
+   ?mocks.reduce((n,m)=>n+Number(m.score),0)/mocks.length:null;
+
+ el("topicCount").textContent=done+"/"+totalTopics;
+ el("topicBar").style.width=(done/totalTopics*100)+"%";
+ el("revisionCount").textContent=revisions+"/36";
+ el("revisionBar").style.width=(revisions/36*100)+"%";
+ el("mockCount").textContent=mocks.length;
+ el("average").textContent=avg===null?"—":avg.toFixed(1);
+
+ el("topicList").innerHTML=subjects.map((s,si)=>`
+ <details class="subject">
+ <summary>${escapeHTML(s[0])}
+ <span class="muted">${s[1].filter((_,ti)=>state.topics[key(si,ti)]).length}/${s[1].length}</span>
+ </summary>
+ ${s[1].map((topic,ti)=>`
+ <label class="topic">
+ <input type="checkbox" data-topic="${key(si,ti)}"
+ ${state.topics[key(si,ti)]?"checked":""} ${readOnly?"disabled":""}>
+ <span>${escapeHTML(topic)}</span>
+ </label>`).join("")}
+ </details>`).join("");
+
+ el("revisionList").innerHTML=subjects.map((s,si)=>`
+ <div class="subject">
+ <summary>${escapeHTML(s[0])}</summary>
+ <div class="topic">
+ ${[0,1,2].map(i=>`
+ <label>
+ <input type="checkbox" data-revision="${si}-${i}"
+ ${(state.revisions[si]||[])[i]?"checked":""}
+ ${readOnly?"disabled":""}>
+ Revision ${i+1}
+ </label>`).join("")}
+ </div>
+ </div>`).join("");
+
+ el("mockRows").innerHTML=mocks.map((m,i)=>`
+ <tr>
+ <td>${escapeHTML(m.name)}</td>
+ <td>${escapeHTML(m.date||"—")}</td>
+ <td>${Number(m.score)}</td>
+ <td>${m.attempted??"—"}</td>
+ <td>${readOnly?"":`<button data-remove="${i}">Delete</button>`}</td>
+ </tr>`).join("");
+
+ document.querySelectorAll("[data-topic]").forEach(input=>{
+  input.onchange=()=>{
+   state.topics[input.dataset.topic]=input.checked;
+   render();scheduleSave();
+  };
+ });
+ document.querySelectorAll("[data-revision]").forEach(input=>{
+  input.onchange=()=>{
+   const [s,i]=input.dataset.revision.split("-").map(Number);
+   state.revisions[s]=state.revisions[s]||[false,false,false];
+   state.revisions[s][i]=input.checked;
+   render();scheduleSave();
+  };
+ });
+ document.querySelectorAll("[data-remove]").forEach(button=>{
+  button.onclick=()=>{
+   state.mocks.splice(Number(button.dataset.remove),1);
+   render();scheduleSave();
+  };
+ });
+}
+
+async function loadOwner(){
+ const {data,error}=await db.from("gate_progress")
+  .select("payload,share_token,updated_at")
+  .eq("owner_id",user.id).maybeSingle();
+ if(error)throw error;
+ if(data){
+  record=data;
+  state={...blank(),...(data.payload||{})};
+ }else{
+  const {data:newRow,error:insertError}=await db.from("gate_progress")
+   .insert({owner_id:user.id,payload:blank()})
+   .select("payload,share_token,updated_at").single();
+  if(insertError)throw insertError;
+  record=newRow;state=blank();
+ }
+}
+
+async function save(){
+ if(readOnly||!user||!record)return;
+ el("status").textContent="Saving...";
+ const {data,error}=await db.from("gate_progress")
+  .update({payload:state,updated_at:new Date().toISOString()})
+  .eq("owner_id",user.id)
+  .select("updated_at").single();
+ if(error){el("status").textContent="Save error: "+error.message;return;}
+ el("status").textContent="Saved at "+new Date(data.updated_at).toLocaleTimeString();
+}
+function scheduleSave(){
+ if(readOnly)return;
+ clearTimeout(saveTimer);
+ el("status").textContent="Saving...";
+ saveTimer=setTimeout(save,600);
+}
+
+async function start(){
+ if(SUPABASE_URL.startsWith("YOUR_")||SUPABASE_KEY.startsWith("YOUR_")){
+  msg("Add your Supabase URL and Publishable key in index.html before using the dashboard.","danger");
+  el("mode").textContent="Setup required";return;
+ }
+ db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+ const params=new URLSearchParams(location.search);
+ const share=params.get("share");
+
+ if(share){
+  readOnly=true;
+  el("mode").textContent="Friend view · read only";
+  try{
+   const {data,error}=await db.rpc("get_shared_progress",{p_share_token:share});
+   if(error)throw error;
+   if(!data||!data.payload)throw new Error("Sharing link not found.");
+   state={...blank(),...data.payload};
+   show("dashboard",true);show("ownerTools",false);
+   render();
+   el("status").textContent="Last updated: "+new Date(data.updated_at).toLocaleString();
+   // Refresh the viewer's display periodically.
+   setInterval(async()=>{
+    const result=await db.rpc("get_shared_progress",{p_share_token:share});
+    if(!result.error&&result.data?.payload){
+     state={...blank(),...result.data.payload};render();
+     el("status").textContent="Updated: "+new Date(result.data.updated_at).toLocaleTimeString();
+    }
+   },20000);
+  }catch(e){msg(e.message,"danger");}
+  return;
+ }
+
+ const {data:{session}}=await db.auth.getSession();
+ user=session?.user||null;
+ if(!user){
+  el("mode").textContent="Owner sign in";
+  show("login",true);return;
+ }
+ try{
+  await loadOwner();
+  el("mode").textContent="Owner · editing enabled";
+  show("dashboard",true);show("ownerTools",true);
+  render();
+  el("status").textContent="Cloud sync connected";
+ }catch(e){msg(e.message,"danger");}
+}
+
+el("signin").onclick=async()=>{
+ const {error}=await db.auth.signInWithPassword({
+  email:el("email").value,password:el("password").value
+ });
+ el("authmsg").textContent=error?error.message:"Signed in. Refreshing...";
+ if(!error)location.reload();
+};
+el("signup").onclick=async()=>{
+ const {error}=await db.auth.signUp({
+  email:el("email").value,password:el("password").value
+ });
+ el("authmsg").textContent=error?error.message:
+  "Account created. Check your email if confirmation is enabled.";
+};
+el("logout").onclick=async()=>{await db.auth.signOut();location.href=location.pathname;};
+
+el("share").onclick=async()=>{
+ if(!record?.share_token){
+  msg("No sharing token found. Refresh and try again.","danger");return;
+ }
+ const url=location.origin+location.pathname+"?share="+record.share_token;
+ try{
+  await navigator.clipboard.writeText(url);
+  msg("Read-only link copied. Send it to your friend.","success");
+ }catch(e){prompt("Copy this read-only link:",url);}
+};
+
+el("addMock").onclick=()=>{
+ const name=el("mockName").value.trim();
+ const score=Number(el("mockScore").value);
+ if(!name||el("mockScore").value===""||score<0||score>100){
+  alert("Enter a mock name and a score between 0 and 100.");return;
+ }
+ state.mocks.push({
+  name,date:el("mockDate").value,score,
+  attempted:el("mockAttempt").value===""?null:Number(el("mockAttempt").value)
+ });
+ el("mockName").value="";el("mockScore").value="";el("mockAttempt").value="";
+ render();scheduleSave();
+};
+
+document.querySelectorAll(".tabs button").forEach(button=>{
+ button.onclick=()=>{
+  document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("active",b===button));
+  ["topics","revisions","mocks"].forEach(id=>show(id,id===button.dataset.tab));
+ };
+});
+
+start();
+</script>
+</body>
+</html>
